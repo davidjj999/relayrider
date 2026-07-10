@@ -6,7 +6,9 @@ RelayRider is a single-file HTML webapp for evaluating Nostr relays. It runs ent
 
 ## Key Files
 
-- `index.html` — The entire application (HTML, CSS, and JS in one file)
+- `index.html` — HTML structure (1.9KB)
+- `style.css` — All styles (7KB)
+- `app.js` — All JavaScript (40KB), ES module with imports from esm.sh
 - `AGENTS.md` — This file
 - `README.md` — User-facing documentation
 
