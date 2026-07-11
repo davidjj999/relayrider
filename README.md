@@ -1,17 +1,18 @@
 # ⚡ RelayRider — Nostr Relay Evaluator
 
-A single-file webapp for evaluating Nostr relays. Check relay capabilities, test live functionality, and assess suitability for specific use cases — all from your browser.
+A webapp for evaluating Nostr relays. Check relay capabilities, test live functionality, and assess suitability for specific use cases — all from your browser.
 
 ## Features
 
 ### 🔍 NIP-11 Report
 - Fetch relay metadata (name, description, software, admin contact)
 - **Policy badges** — at-a-glance indicators for payment, auth, and write restrictions
-- **Supported NIPs** — plain-English descriptions of what the relay supports
+- **Supported NIPs** — plain-English descriptions of what the relay advertises
 - **Technical limits** — message size, subscription limits, PoW requirements
 - **Fee schedules** — admission, subscription, and publication fees with payment links
-- **Marmot/MLS suitability** — evaluates the relay for KeyPackage relay use
 - **DM relay suitability** — evaluates the relay as a direct message inbox
+- **Metadata relay suitability** — evaluates the relay for outbox model and relay lists
+- **Marmot/MLS suitability** — evaluates the relay for KeyPackage relay use
 
 ### 🧪 Live Test Suite
 Run real WebSocket operations against the relay:
@@ -24,10 +25,14 @@ Run real WebSocket operations against the relay:
 | 🔍 Search (NIP-50) | Check if the relay accepts search filters |
 | 💬 Legacy DM (NIP-04) | Send an encrypted kind 4 message |
 | 💬 Modern DM (NIP-17) | Send a gift-wrapped kind 1059 message |
-| 📡 Event backfeed | Subscribe and receive events |
+| 📡 Subscribe to notes (NIP-01) | Open a subscription and receive events |
+| 📨 DM inbox relay list | Publish a kind 10050 inbox relay list |
+| 📨 Outbox relay list (NIP-65) | Publish a kind 10002 relay list |
+| 👥 Follow list (NIP-02) | Publish a kind 3 contact list |
+| 🗑️ Deletion request (NIP-09) | Publish a kind 5 deletion request |
+| 📋 List (NIP-51) | Publish a kind 30000 parameterized list |
 | 🔑 Marmot KeyPackage | Publish a kind 30443 KeyPackage event |
 | 🔑 Query KeyPackages | Subscribe to kind 30443 by author |
-| 📨 Inbox relay list | Publish a kind 10050 inbox relay list |
 
 ### 💡 Smart Error Guidance
 When a test fails, the app explains **why** using the relay's NIP-11 data:
@@ -40,9 +45,12 @@ When a test fails, the app explains **why** using the relay's NIP-11 data:
 ### 🔐 NIP-42 AUTH Support
 Automatically handles relay authentication challenges. Works with both proactive AUTH (on connection) and reactive AUTH (in response to events).
 
+### ⚠️ NIP-11 Accuracy Warning
+A prominent notice reminds you that relays don't always advertise their features correctly. A relay may support a feature even if it's not listed, or claim support for something it doesn't actually implement. **Run the tests to verify.**
+
 ## Usage
 
-### Option 1: Host on any static server
+Host on any static server:
 
 ```bash
 python3 -m http.server 8080 --directory /path/to/relayrider
@@ -50,20 +58,13 @@ python3 -m http.server 8080 --directory /path/to/relayrider
 
 Then open http://localhost:8080 in your browser.
 
-### Option 2: Open directly
-
-Since it's a single HTML file, you can also open `index.html` directly in most browsers (though some features like `fetch()` may not work without a server).
-
 ## How to Read a Relay Report
 
 1. Enter a relay URL (e.g., `wss://relay.damus.io`)
 2. Click **Fetch Report**
-3. Review the policy badges at the top:
-   - ✓ Free to use / 🔒 Payment required
-   - ✓ No auth needed / 🔑 Auth required
-   - ✓ Open for writes / ✗ Writes restricted
+3. Review the policy badges at the top
 4. Check the supported features
-5. Review Marmot/MLS and DM suitability sections
+5. Review the DM, Metadata, and Marmot/MLS suitability sections
 
 ## How to Run Tests
 
@@ -78,7 +79,7 @@ Since it's a single HTML file, you can also open `index.html` directly in most b
 
 ## Technology
 
-- **Single HTML file** — no build step, no dependencies to install
+- **Three static files** — no build step, no dependencies to install
 - **nostr-tools** (via esm.sh CDN) — Nostr cryptography and event handling
 - **WebSocket API** — direct relay communication
 - **Fetch API** — NIP-11 HTTP requests
@@ -88,5 +89,10 @@ Since it's a single HTML file, you can also open `index.html` directly in most b
 - **Evaluating relays** before connecting with your Nostr client
 - **Finding DM inbox relays** — check if a relay supports NIP-17 and has AUTH protection
 - **Finding KeyPackage relays** — check if a relay is suitable for Marmot/MLS group messaging
+- **Finding metadata relays** — check if a relay supports the outbox model (NIP-65)
 - **Debugging relay issues** — see exactly what error a relay returns
 - **Comparing relays** — run the same tests across multiple relays
+
+## Tip Jar
+
+If you find this tool useful: ⚡ `trosso19@getalby.com`

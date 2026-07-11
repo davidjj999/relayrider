@@ -2,33 +2,36 @@
 
 ## Project Overview
 
-RelayRider is a single-file HTML webapp for evaluating Nostr relays. It runs entirely in the browser (no server-side code needed) and can be hosted on any static web server.
+RelayRider is a webapp for evaluating Nostr relays. It runs entirely in the browser (no server-side code) and can be hosted on any static web server.
 
 ## Key Files
 
 - `index.html` — HTML structure (1.9KB)
 - `style.css` — All styles (7KB)
-- `app.js` — All JavaScript (40KB), ES module with imports from esm.sh
+- `app.js` — All JavaScript (42KB), ES module with imports from esm.sh
 - `AGENTS.md` — This file
 - `README.md` — User-facing documentation
 
 ## Architecture
 
-- **Single HTML file** with embedded `<script type="module">` using ES module imports from esm.sh CDN
-- **No build step** — serves directly from any static HTTP server
+- **Three files** served from a static HTTP server — no build step
 - **Imports:** `nostr-tools@2.10.4` (generateSecretKey, getPublicKey, finalizeEvent, nip04, nip59)
+- **No external dependencies** beyond the nostr-tools library from esm.sh CDN
 
 ## Core Features
 
 ### NIP-11 Report
 - Fetches relay metadata via HTTP with `Accept: application/nostr+json`
-- Direct fetch first (works for relays with CORS headers like `relay.damus.io`)
+- Direct fetch first (works for relays with CORS headers)
 - Fallback: paste UI with curl command for relays without CORS
 - Policy badges: payment, auth, write restrictions
-- Technical limits display
+- Supported NIPs displayed with plain-English labels
+- Technical limits: message size, subscriptions, filter limits, PoW
 - Fee schedules with payment URL links
-- **Marmot/MLS suitability** section evaluating KeyPackage relay fitness
-- **DM relay suitability** section evaluating inbox relay fitness
+- **Caveat warning** — relays don't always advertise features correctly
+- **DM relay suitability** — evaluates inbox relay fitness (NIP-17, NIP-04, auth, limits)
+- **Metadata relay suitability** — evaluates outbox/relay-list fitness (NIP-65, NIP-02, NIP-51, NIP-77)
+- **Marmot/MLS suitability** — evaluates KeyPackage relay fitness (at bottom, most niche)
 
 ### Test Suite
 WebSocket-based tests that connect to the relay and run live operations:
@@ -41,13 +44,17 @@ WebSocket-based tests that connect to the relay and run live operations:
 | Search (NIP-50) | REQ with search filter | Off |
 | Legacy DM (NIP-04) | 4 | Off |
 | Modern DM (NIP-17) | 1059 | Off |
-| Event backfeed | REQ (kinds: [1]) | On |
+| Subscribe to notes (NIP-01) | REQ (kinds: [1]) | On |
+| DM inbox relay list | 10050 | Off |
+| Outbox relay list (NIP-65) | 10002 | Off |
+| Follow list (NIP-02) | 3 | Off |
+| Deletion request (NIP-09) | 5 | Off |
+| List (NIP-51) | 30000 | Off |
 | Marmot KeyPackage | 30443 | Off |
 | Query KeyPackages | REQ (kinds: [30443]) | Off |
-| Inbox relay list | 10050 | Off |
 
 ### NIP-42 AUTH
-- Handles NIP-42 AUTH challenges in two places:
+- Handles AUTH challenges in two places:
   1. On connection open (proactive AUTH from relay)
   2. Inline in `sendAndWait` (reactive AUTH when relay responds to events)
 - Uses ephemeral key (`state.sk`) for AUTH signing
@@ -64,19 +71,23 @@ When a test fails, the app cross-references the error message with NIP-11 data t
 ## Key Data Flow
 
 1. User enters relay URL → `handleFetchInfo()`
-2. Fetches NIP-11 → displays report with policy badges, NIP descriptions, limits, fees, Marmot/DM suitability
+2. Fetches NIP-11 → displays report with policy badges, NIP descriptions, limits, fees, suitability sections
 3. User selects tests → `runAllTests()`
 4. Generates ephemeral keys → `connectToRelay()` (with AUTH handling)
-5. Runs each test sequentially → `sendAndCheckOK()` → `sendAndWait()`
+5. Runs each test sequentially (1500ms delay between tests) → `sendAndCheckOK()` → `sendAndWait()`
 6. Results displayed with timing and contextual guidance
 
 ## Important Code Paths
 
+- `handleFetchInfo()` — Entry point for NIP-11 fetch
+- `renderNip11(data)` — Renders the full NIP-11 report with all suitability sections
 - `sendAndWait(ws, msg, predicate, timeout)` — Core WebSocket message exchange with AUTH handling
 - `sendAndCheckOK(ctx, event)` — Publishes event and checks for OK response
 - `connectToRelay(url)` — WebSocket connection with NIP-42 AUTH support
+- `closeConnection()` — Clean up WebSocket and reset status
+- `runAllTests()` — Orchestrates test execution
 - `getErrorGuidance(msg)` — Maps error messages to contextual guidance
-- `renderNip11(data)` — Renders the full NIP-11 report with all sections
+- `addResult()` / `updateResult()` — Test result DOM management
 
 ## NIP-42 AUTH Details
 
@@ -87,8 +98,22 @@ The AUTH flow:
 4. App sends `["AUTH", <signed_event>]` back
 5. Relay marks connection as authenticated
 
+## Report Section Ordering
+
+The NIP-11 report sections are ordered by relevance to a typical user:
+1. Policy badges (payment, auth, write restrictions)
+2. Software / Contact / Terms of Service
+3. Supported NIPs with plain-English labels
+4. Technical limits
+5. Fees
+6. **⚠️ Caveat** — NIP-11 data may be inaccurate
+7. **DM relay suitability** (most commonly needed)
+8. **Metadata relay suitability** (outbox model)
+9. **Marmot/MLS suitability** (niche, at bottom)
+
 ## Known Caveats
 
-- Some relays advertise `auth_required: false` in NIP-11 but actually enforce AUTH (e.g., nostr.wine uses AUTH as a payment gate)
+- Some relays advertise `auth_required: false` in NIP-11 but actually enforce AUTH
 - The CORS proxy `corsproxy.io` now requires a paid plan — removed in favor of paste fallback
 - Marmot/MLS tests use minimal valid event shapes, not full protocol-compliant payloads
+- Rate limiting varies by relay; 1500ms delay between tests may not be enough for all relays
