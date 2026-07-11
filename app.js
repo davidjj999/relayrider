@@ -12,7 +12,7 @@ import {
 // Free CORS proxies are unreliable and often break.
 // The app falls back to a paste option if direct fetch fails.
 const RESPONSE_TIMEOUT = 8000;    // ms to wait for relay response
-const TEST_DELAY = 600;           // ms between tests
+const TEST_DELAY = 1500;          // ms between tests (avoids rate limiting)
 const CONNECT_TIMEOUT = 5000;     // ms for WebSocket connection
 
 
@@ -153,7 +153,7 @@ const TESTS = [
   },
   {
     id: 'backfeed',
-    label: 'Request event backfeed (NIP‑01 subscription)',
+    label: 'Subscribe to notes (NIP‑01)',
     defaultOn: true,
     async run(ctx) {
       const subId = 'eval-backfeed-' + Math.random().toString(36).slice(2, 8);
@@ -168,6 +168,73 @@ const TESTS = [
         throw new Error('Relay rejected subscription: ' + (resp[2] || 'no reason given'));
       }
       // EVENT or EOSE → basic subscription works
+    },
+  },
+  {
+    id: 'marmot_inbox_list',
+    label: 'Publish DM inbox relay list (kind 10050, NIP‑17)',
+    defaultOn: false,
+    async run(ctx) {
+      // Kind 10050 is the NIP-17 DM inbox relay list, reused by Marmot
+      // for welcome delivery. Tests if the relay accepts it.
+      const ev = makeEvent(ctx, 10050, '', [
+        ['relay', ctx.relayUrl],
+      ]);
+      await sendAndCheckOK(ctx, ev);
+    },
+  },
+  {
+    id: 'publish_relay_list',
+    label: 'Publish outbox relay list (kind 10002, NIP‑65)',
+    defaultOn: false,
+    async run(ctx) {
+      // Kind 10002 is the NIP-65 relay list used for the outbox model.
+      // Every Nostr client publishes this to tell others which relays to use.
+      const ev = makeEvent(ctx, 10002, '', [
+        ['r', ctx.relayUrl, 'write'],
+      ]);
+      await sendAndCheckOK(ctx, ev);
+    },
+  },
+  {
+    id: 'publish_contact_list',
+    label: 'Publish follow list (kind 3, NIP‑02)',
+    defaultOn: false,
+    async run(ctx) {
+      // Kind 3 is the NIP-02 contact list (follow list).
+      // Includes the recipient pubkey as a p-tag to make it realistic.
+      const ev = makeEvent(ctx, 3, '', [
+        ['p', ctx.recipientPk, ctx.relayUrl],
+      ]);
+      await sendAndCheckOK(ctx, ev);
+    },
+  },
+  {
+    id: 'publish_deletion',
+    label: 'Publish deletion request (kind 5, NIP‑09)',
+    defaultOn: false,
+    async run(ctx) {
+      // Kind 5 is a deletion request. We use a dummy event id to reference.
+      // This tests if the relay accepts event deletion requests.
+      const dummyId = '0000000000000000000000000000000000000000000000000000000000000000';
+      const ev = makeEvent(ctx, 5, 'Test deletion request from evaluator', [
+        ['e', dummyId],
+      ]);
+      await sendAndCheckOK(ctx, ev);
+    },
+  },
+  {
+    id: 'publish_list',
+    label: 'Publish a list (kind 30000, NIP‑51)',
+    defaultOn: false,
+    async run(ctx) {
+      // Kind 30000 is a parameterized replaceable event (NIP-33) used for
+      // NIP-51 generic lists like mute lists, pin lists, bookmark lists, etc.
+      const ev = makeEvent(ctx, 30000, '', [
+        ['d', 'relay-eval-test'],
+        ['p', ctx.recipientPk],
+      ]);
+      await sendAndCheckOK(ctx, ev);
     },
   },
   {
@@ -208,19 +275,6 @@ const TESTS = [
       if (resp[0] === 'CLOSED') {
         throw new Error('Relay rejected subscription: ' + (resp[2] || 'no reason given'));
       }
-    },
-  },
-  {
-    id: 'marmot_inbox_list',
-    label: 'Publish inbox relay list (kind 10050)',
-    defaultOn: false,
-    async run(ctx) {
-      // Kind 10050 is the NIP-17 DM inbox relay list, reused by Marmot
-      // for welcome delivery. Tests if the relay accepts it.
-      const ev = makeEvent(ctx, 10050, '', [
-        ['relay', ctx.relayUrl],
-      ]);
-      await sendAndCheckOK(ctx, ev);
     },
   },
 ];
@@ -494,6 +548,9 @@ function renderNip11(data) {
   // Contact
   if (data.pubkey) parts.push(`<div class="report-item label">Admin pubkey: <code style="font-size:0.8rem">${escHtml(data.pubkey)}</code></div>`);
   if (data.contact) parts.push(`<div class="report-item label">Contact: ${escHtml(data.contact)}</div>`);
+  if (data.terms_of_service) {
+    parts.push(`<div class="report-item label"><a href="${escHtml(data.terms_of_service)}" target="_blank" rel="noopener">Terms of Service</a></div>`);
+  }
 
   // Supported NIPs
   const nips = data.supported_nips;
@@ -569,6 +626,110 @@ function renderNip11(data) {
     parts.push(`<div class="report-limitation">🔗 <a href="${escHtml(data.payments_url)}" target="_blank" rel="noopener">Payments page</a></div>`);
   }
 
+  // Caveat notice — NIP-11 data is not always accurate
+  parts.push(`<div class="report-caveat">
+    <strong>⚠️ Important:</strong> Relays don't always advertise their features correctly in NIP-11.
+    A relay may support a feature even if it's not listed here, or claim support for something it doesn't actually implement.
+    <strong>Use the tests below to verify what this relay actually supports.</strong>
+  </div>`);
+
+  // DM relay suitability
+  const supportedNips = data.supported_nips || [];
+  parts.push(`<div class="report-item label" style="margin-top:8px">DM relay suitability:</div>`);
+  const dmChecks = [];
+  if (supportedNips.includes(17)) {
+    dmChecks.push(`<span style="color:var(--success)">✓ Supports NIP-17 gift-wrapped DMs</span> — modern private messaging`);
+  } else {
+    dmChecks.push(`<span style="color:var(--text-muted)">— NIP-17 gift-wrapped DMs not advertised</span>`);
+  }
+  if (supportedNips.includes(4)) {
+    dmChecks.push(`<span style="color:var(--success)">✓ Supports NIP-04 legacy DMs</span> — kind 4 encrypted messages`);
+  } else {
+    dmChecks.push(`<span style="color:var(--text-muted)">— NIP-04 legacy DMs not advertised</span>`);
+  }
+  // NIP-44 and NIP-59 are client-side protocols; they work automatically
+  // when NIP-17 is supported (the relay just relays kind-1059 events).
+  if (supportedNips.includes(17) && !supportedNips.includes(44)) {
+    dmChecks.push(`<span style="color:var(--text-muted)">— NIP-44 encryption implied by NIP-17</span>`);
+  }
+  if (lim) {
+    if (lim.payment_required) {
+      dmChecks.push(`<span style="color:var(--warning)">⚠ Payment required</span> — may block incoming DMs`);
+    } else {
+      dmChecks.push(`<span style="color:var(--success)">✓ Free to use</span> — DMs can be sent freely`);
+    }
+    if (lim.auth_required) {
+      dmChecks.push(`<span style="color:var(--success)">✓ AUTH required</span> — protects your inbox from being read by others`);
+    } else {
+      dmChecks.push(`<span style="color:var(--text-muted)">— No AUTH required</span> — anyone can query your DMs (metadata exposed)`);
+    }
+    if (lim.restricted_writes) {
+      dmChecks.push(`<span style="color:var(--warning)">⚠ Writes restricted</span> — may reject outgoing DMs`);
+    } else {
+      dmChecks.push(`<span style="color:var(--success)">✓ Open for writes</span> — outgoing DMs accepted`);
+    }
+    if (lim.max_message_length != null && lim.max_message_length < 50000) {
+      dmChecks.push(`<span style="color:var(--warning)">⚠ Small message limit (${lim.max_message_length.toLocaleString()} bytes)</span> — gift-wrapped DMs can be large`);
+    } else if (lim.max_message_length != null) {
+      dmChecks.push(`<span style="color:var(--success)">✓ Good message limit (${lim.max_message_length.toLocaleString()} bytes)</span>`);
+    } else {
+      dmChecks.push(`<span style="color:var(--text-muted)">? Message limit not advertised</span>`);
+    }
+    if (lim.max_subscriptions != null && lim.max_subscriptions < 20) {
+      dmChecks.push(`<span style="color:var(--warning)">⚠ Low subscription limit (${lim.max_subscriptions})</span> — DM clients subscribe to many relays`);
+    } else if (lim.max_subscriptions != null) {
+      dmChecks.push(`<span style="color:var(--success)">✓ Good subscription limit (${lim.max_subscriptions})</span>`);
+    }
+  }
+  dmChecks.forEach(item => parts.push(`<div class="report-limitation">• ${item}</div>`));
+
+  // Metadata relay suitability
+  parts.push(`<div class="report-item label" style="margin-top:8px">Metadata relay suitability:</div>`);
+  const metaChecks = [];
+  if (supportedNips.includes(65)) {
+    metaChecks.push(`<span style="color:var(--success)">✓ Supports NIP-65 relay list</span> — kind 10002 outbox model`);
+  } else {
+    metaChecks.push(`<span style="color:var(--text-muted)">— NIP-65 relay list not advertised</span>`);
+  }
+  if (supportedNips.includes(2)) {
+    metaChecks.push(`<span style="color:var(--success)">✓ Supports NIP-02 follow list</span> — kind 3 follows`);
+  } else {
+    metaChecks.push(`<span style="color:var(--text-muted)">— NIP-02 follow list not advertised</span>`);
+  }
+  if (supportedNips.includes(51)) {
+    metaChecks.push(`<span style="color:var(--success)">✓ Supports NIP-51 lists</span> — mute, pin, bookmarks, etc.`);
+  } else {
+    metaChecks.push(`<span style="color:var(--text-muted)">— NIP-51 lists not advertised</span>`);
+  }
+  if (supportedNips.includes(77)) {
+    metaChecks.push(`<span style="color:var(--success)">✓ Supports NIP-77 negentropy</span> — efficient event set reconciliation`);
+  } else {
+    metaChecks.push(`<span style="color:var(--text-muted)">— NIP-77 negentropy not advertised</span>`);
+  }
+  if (lim) {
+    if (lim.payment_required) {
+      metaChecks.push(`<span style="color:var(--warning)">⚠ Payment required</span> — metadata should be freely publishable`);
+    } else {
+      metaChecks.push(`<span style="color:var(--success)">✓ Free to use</span> — metadata events accepted`);
+    }
+    if (lim.auth_required) {
+      metaChecks.push(`<span style="color:var(--warning)">⚠ AUTH required</span> — may block metadata discovery`);
+    } else {
+      metaChecks.push(`<span style="color:var(--success)">✓ No AUTH needed</span> — metadata publicly queryable`);
+    }
+    if (lim.restricted_writes) {
+      metaChecks.push(`<span style="color:var(--warning)">⚠ Writes restricted</span> — may reject metadata updates`);
+    } else {
+      metaChecks.push(`<span style="color:var(--success)">✓ Open for writes</span> — metadata updates accepted`);
+    }
+    if (lim.max_limit != null && lim.max_limit < 100) {
+      metaChecks.push(`<span style="color:var(--warning)">⚠ Low filter limit (${lim.max_limit})</span> — metadata queries may be truncated`);
+    } else if (lim.max_limit != null) {
+      metaChecks.push(`<span style="color:var(--success)">✓ Good filter limit (${lim.max_limit})</span>`);
+    }
+  }
+  metaChecks.forEach(item => parts.push(`<div class="report-limitation">• ${item}</div>`));
+
   // Marmot / MLS KeyPackage relay suitability
   parts.push(`<div class="report-item label" style="margin-top:8px">Marmot / MLS suitability:</div>`);
   const marmotChecks = [];
@@ -604,66 +765,6 @@ function renderNip11(data) {
     marmotChecks.push(`<span style="color:var(--text-muted)">No limitation data to evaluate</span>`);
   }
   marmotChecks.forEach(item => parts.push(`<div class="report-limitation">• ${item}</div>`));
-
-  // DM relay suitability
-  const supportedNips = data.supported_nips || [];
-  parts.push(`<div class="report-item label" style="margin-top:8px">DM relay suitability:</div>`);
-  const dmChecks = [];
-  if (supportedNips.includes(17)) {
-    dmChecks.push(`<span style="color:var(--success)">✓ Supports NIP-17 gift-wrapped DMs</span> — modern private messaging`);
-  } else {
-    dmChecks.push(`<span style="color:var(--text-muted)">— NIP-17 gift-wrapped DMs not advertised</span>`);
-  }
-  if (supportedNips.includes(4)) {
-    dmChecks.push(`<span style="color:var(--success)">✓ Supports NIP-04 legacy DMs</span> — kind 4 encrypted messages`);
-  } else {
-    dmChecks.push(`<span style="color:var(--text-muted)">— NIP-04 legacy DMs not advertised</span>`);
-  }
-  if (supportedNips.includes(44)) {
-    dmChecks.push(`<span style="color:var(--success)">✓ Supports NIP-44 encryption</span> — modern AEAD encryption`);
-  } else {
-    dmChecks.push(`<span style="color:var(--text-muted)">— NIP-44 encryption not advertised</span>`);
-  }
-  if (supportedNips.includes(59)) {
-    dmChecks.push(`<span style="color:var(--success)">✓ Supports NIP-59 gift wrap</span> — metadata hiding`);
-  } else {
-    dmChecks.push(`<span style="color:var(--text-muted)">— NIP-59 gift wrap not advertised</span>`);
-  }
-  if (lim) {
-    if (lim.payment_required) {
-      dmChecks.push(`<span style="color:var(--warning)">⚠ Payment required</span> — may block incoming DMs`);
-    } else {
-      dmChecks.push(`<span style="color:var(--success)">✓ Free to use</span> — DMs can be sent freely`);
-    }
-    if (lim.auth_required) {
-      dmChecks.push(`<span style="color:var(--success)">✓ AUTH required</span> — protects your inbox from being read by others`);
-    } else {
-      dmChecks.push(`<span style="color:var(--text-muted)">— No AUTH required</span> — anyone can query your DMs (metadata exposed)`);
-    }
-    if (lim.restricted_writes) {
-      dmChecks.push(`<span style="color:var(--warning)">⚠ Writes restricted</span> — may reject outgoing DMs`);
-    } else {
-      dmChecks.push(`<span style="color:var(--success)">✓ Open for writes</span> — outgoing DMs accepted`);
-    }
-    if (lim.max_message_length != null && lim.max_message_length < 50000) {
-      dmChecks.push(`<span style="color:var(--warning)">⚠ Small message limit (${lim.max_message_length.toLocaleString()} bytes)</span> — gift-wrapped DMs can be large`);
-    } else if (lim.max_message_length != null) {
-      dmChecks.push(`<span style="color:var(--success)">✓ Good message limit (${lim.max_message_length.toLocaleString()} bytes)</span>`);
-    } else {
-      dmChecks.push(`<span style="color:var(--text-muted)">? Message limit not advertised</span>`);
-    }
-    if (lim.max_subscriptions != null && lim.max_subscriptions < 20) {
-      dmChecks.push(`<span style="color:var(--warning)">⚠ Low subscription limit (${lim.max_subscriptions})</span> — DM clients subscribe to many relays`);
-    } else if (lim.max_subscriptions != null) {
-      dmChecks.push(`<span style="color:var(--success)">✓ Good subscription limit (${lim.max_subscriptions})</span>`);
-    }
-  }
-  dmChecks.forEach(item => parts.push(`<div class="report-limitation">• ${item}</div>`));
-
-  // Terms
-  if (data.terms_of_service) {
-    parts.push(`<div class="report-item label" style="margin-top:8px"><a href="${escHtml(data.terms_of_service)}" target="_blank" rel="noopener">Terms of Service</a></div>`);
-  }
 
   reportContent.innerHTML = parts.join('\n');
 }
