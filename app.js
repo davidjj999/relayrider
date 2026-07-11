@@ -12,13 +12,13 @@ import {
 // Free CORS proxies are unreliable and often break.
 // The app falls back to a paste option if direct fetch fails.
 const RESPONSE_TIMEOUT = 8000;    // ms to wait for relay response
-const TEST_DELAY = 1500;          // ms between tests (avoids rate limiting)
+const TEST_DELAY = 1500;          // ms between tests (avoids rate limiting) — adjustable via slider
 const CONNECT_TIMEOUT = 5000;     // ms for WebSocket connection
 
 
 // ─── NIP Descriptions (user-facing) ─────────────────────────────────
 const SIGNIFICANT_NIPS = new Set([
-  1, 2, 4, 5, 7, 9, 14, 17, 19, 24, 25, 28, 30, 36, 38, 40, 42, 46, 47,
+  1, 2, 4, 5, 7, 9, 14, 17, 19, 23, 24, 25, 28, 30, 36, 38, 40, 42, 46, 47,
   50, 51, 52, 53, 54, 56, 57, 58, 65, 71, 72, 75, 77, 78, 84, 89, 92, 96, 98, 99,
 ]);
 
@@ -29,9 +29,11 @@ const NIP_LABELS = {
   5:  'NIP-05 verified DNS identifiers',
   7:  'Reactions / likes (kind 7)',
   9:  'Event deletion requests (kind 5)',
+  13: 'Proof-of-work (NIP-13, kind 1 with PoW tag)',
   14: 'Subject tags for conversation threading',
   17: 'Gift-wrapped encrypted messages (modern DM, kind 1059)',
   19: 'Human-readable identifiers (npub, note, nprofile…)',
+  23: 'Long-form content (kind 30023, NIP‑23)',
   24: 'Lightning Network tips / zaps (kind 9735)',
   25: 'Reactions (formal event kind 7 spec)',
   28: 'Public chat channels (kinds 40–44)',
@@ -233,6 +235,34 @@ const TESTS = [
       const ev = makeEvent(ctx, 30000, '', [
         ['d', 'relay-eval-test'],
         ['p', ctx.recipientPk],
+      ]);
+      await sendAndCheckOK(ctx, ev);
+    },
+  },
+  {
+    id: 'publish_longform',
+    label: 'Publish long-form note (kind 30023, NIP‑23)',
+    defaultOn: false,
+    async run(ctx) {
+      // Kind 30023 is a parameterized replaceable event for long-form content
+      // like blog posts and articles. Uses a d tag for the identifier.
+      const ev = makeEvent(ctx, 30023, '# Long-form Test\n\nThis is a test of NIP-23 long-form content support.', [
+        ['d', 'relay-eval-' + randomTag()],
+        ['title', 'RelayRider Test Post'],
+      ]);
+      await sendAndCheckOK(ctx, ev);
+    },
+  },
+  {
+    id: 'publish_pow',
+    label: 'Publish a note with proof-of-work (NIP‑13)',
+    defaultOn: false,
+    async run(ctx) {
+      // Publish a kind-1 event with a nonce tag for proof-of-work.
+      // The relay may require a minimum difficulty; we send a minimal PoW
+      // attempt and let the relay decide.
+      const ev = makeEvent(ctx, 1, 'PoW test from RelayRider ' + randomTag(), [
+        ['nonce', '1', '1'],
       ]);
       await sendAndCheckOK(ctx, ev);
     },
@@ -495,12 +525,18 @@ async function fetchNip11(relayUrl) {
   const httpUrl = relayUrlToHttp(relayUrl);
   const headers = { 'Accept': 'application/nostr+json' };
 
-  // Try direct fetch first
+  // Try direct fetch first with a timeout for dead relays
   try {
-    const resp = await fetch(httpUrl, { headers, mode: 'cors' });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const resp = await fetch(httpUrl, { headers, mode: 'cors', signal: controller.signal });
+    clearTimeout(timeoutId);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     return await resp.json();
   } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('Direct fetch failed: relay did not respond (timeout)');
+    }
     // Likely CORS or network error — throw so caller can offer fallback
     throw new Error('Direct fetch failed: ' + err.message);
   }
@@ -831,6 +867,12 @@ function updateTestCount() {
 }
 
 // ─── Running Tests ──────────────────────────────────────────────────
+function getTestDelay() {
+  const slider = $('#delay-slider');
+  if (slider) return parseInt(slider.value) || TEST_DELAY;
+  return TEST_DELAY;
+}
+
 async function runAllTests() {
   if (state.running) return;
   state.running = true;
@@ -893,7 +935,7 @@ async function runAllTests() {
     // Also update the state-level lastEvent from ctx
     state.lastEvent = ctx.lastEvent;
     // Delay between tests
-    await sleep(TEST_DELAY);
+    await sleep(getTestDelay());
   }
 
   state.running = false;
@@ -1097,6 +1139,15 @@ deselectAllBtn.addEventListener('click', () => {
 });
 
 // ─── Init ───────────────────────────────────────────────────────────
+// Wire up the delay slider to update the display
+const delaySlider = $('#delay-slider');
+const delayValue = $('#delay-value');
+if (delaySlider && delayValue) {
+  delaySlider.addEventListener('input', () => {
+    delayValue.textContent = delaySlider.value;
+  });
+}
+
 renderTestList();
 
 // Focus input and highlight existing text

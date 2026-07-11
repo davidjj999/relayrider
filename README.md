@@ -6,6 +6,7 @@ A webapp for evaluating Nostr relays. Check relay capabilities, test live functi
 
 ### 🔍 NIP-11 Report
 - Fetch relay metadata (name, description, software, admin contact)
+- **8-second timeout** — doesn't hang on dead relays
 - **Policy badges** — at-a-glance indicators for payment, auth, and write restrictions
 - **Supported NIPs** — plain-English descriptions of what the relay advertises
 - **Technical limits** — message size, subscription limits, PoW requirements
@@ -13,6 +14,7 @@ A webapp for evaluating Nostr relays. Check relay capabilities, test live functi
 - **DM relay suitability** — evaluates the relay as a direct message inbox
 - **Metadata relay suitability** — evaluates the relay for outbox model and relay lists
 - **Marmot/MLS suitability** — evaluates the relay for KeyPackage relay use
+- **⚠️ NIP-11 accuracy warning** — relays don't always advertise features correctly
 
 ### 🧪 Live Test Suite
 Run real WebSocket operations against the relay:
@@ -31,8 +33,15 @@ Run real WebSocket operations against the relay:
 | 👥 Follow list (NIP-02) | Publish a kind 3 contact list |
 | 🗑️ Deletion request (NIP-09) | Publish a kind 5 deletion request |
 | 📋 List (NIP-51) | Publish a kind 30000 parameterized list |
+| 📝 Long-form note (NIP-23) | Publish a kind 30023 blog post |
+| ⛏️ Proof-of-work note (NIP-13) | Publish a kind 1 with nonce tag |
 | 🔑 Marmot KeyPackage | Publish a kind 30443 KeyPackage event |
 | 🔑 Query KeyPackages | Subscribe to kind 30443 by author |
+
+### ⏱ Adjustable Test Delay
+- Range slider from **200ms to 5000ms**
+- Default **1500ms** — increase for rate-limited relays, decrease for fast local relays
+- Set it before running tests
 
 ### 💡 Smart Error Guidance
 When a test fails, the app explains **why** using the relay's NIP-11 data:
@@ -44,9 +53,6 @@ When a test fails, the app explains **why** using the relay's NIP-11 data:
 
 ### 🔐 NIP-42 AUTH Support
 Automatically handles relay authentication challenges. Works with both proactive AUTH (on connection) and reactive AUTH (in response to events).
-
-### ⚠️ NIP-11 Accuracy Warning
-A prominent notice reminds you that relays don't always advertise their features correctly. A relay may support a feature even if it's not listed, or claim support for something it doesn't actually implement. **Run the tests to verify.**
 
 ## Usage
 
@@ -68,9 +74,10 @@ Then open http://localhost:8080 in your browser.
 
 ## How to Run Tests
 
-1. Select the tests you want to run
-2. Click **Run Selected Tests**
-3. Results appear with timing and explanatory guidance for failures
+1. Adjust the delay slider if needed (slower relays may need more delay)
+2. Select the tests you want to run
+3. Click **Run Selected Tests**
+4. Results appear with timing and explanatory guidance for failures
 
 ## Requirements
 
@@ -82,7 +89,7 @@ Then open http://localhost:8080 in your browser.
 - **Three static files** — no build step, no dependencies to install
 - **nostr-tools** (via esm.sh CDN) — Nostr cryptography and event handling
 - **WebSocket API** — direct relay communication
-- **Fetch API** — NIP-11 HTTP requests
+- **Fetch API** — NIP-11 HTTP requests with AbortController timeout
 
 ## What is RelayRider Good For?
 
